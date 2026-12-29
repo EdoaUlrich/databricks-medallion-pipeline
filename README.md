@@ -24,12 +24,67 @@ somme des effectifs (94 217) supérieure au total des lignes écartées. Le rest
 
 À titre de repère, les 383 doublons représentent 0,0030 % du Bronze.
 
+## Agrégats Gold
+
+Trois axes de lecture, les mêmes KPI partout — définis une seule fois dans
+`src/gold/kpi.py`, pour que « course moyenne » ne change pas de sens d'une
+table à l'autre.
+
+| Table | Grain | Lignes |
+|---|---|---:|
+| `gold_courses_par_jour` | une journée | 31 |
+| `gold_courses_par_zone` | une cellule H3 de départ (résolution 8, ~0,74 km²) | 1 558 |
+| `gold_courses_par_tranche` | une heure de la journée, avec sa tranche | 24 |
+
+Les trois totalisent chacune 12 668 667 courses, soit exactement le Silver.
+
+La zone n'existe pas dans la source — les données portent des coordonnées, pas
+d'identifiant de quartier. Elle est dérivée en cellules H3, ce qui évite tout
+référentiel externe. Les 228 375 courses aux coordonnées inexploitables
+(essentiellement des points à (0, 0)) sont regroupées sous une zone `NULL`
+plutôt que supprimées, afin que les totaux se réconcilient.
+
+### KPI
+
+| KPI | Définition |
+|---|---|
+| `courses` | nombre de courses |
+| `revenus` | somme de `total_amount` |
+| `course_moyenne` | revenu moyen par course |
+| `taux_pourboire` | pourboires / montant de la course, **cartes seules** |
+| `duree_moyenne_min` | durée moyenne en minutes |
+
+`taux_pourboire` se limite aux paiements par carte parce qu'un pourboire en
+espèces n'est jamais saisi : les 4 775 497 courses réglées en espèces affichent
+toutes `tip_amount = 0`, contre 2,99 $ en moyenne par carte. Calculé sur
+l'ensemble, l'indicateur mesurerait le mode de paiement plutôt que la
+générosité. Le dénominateur reste lisible grâce à `courses_carte`, exposé à
+côté.
+
+### Point de contrôle : un KPI en moins de 10 secondes
+
+```sql
+SELECT sum(courses)                         AS courses,
+       round(sum(revenus), 2)               AS revenus,
+       round(sum(revenus) / sum(courses), 2) AS course_moyenne
+FROM gold_courses_par_jour;
+```
+
+**1,43 s** — 12 668 667 courses, 190 816 856,71 $, 15,06 $ par course.
+
+À noter : la même question posée directement au Silver répond en **1,32 s**. À
+ce volume, Photon et les statistiques Delta rendent le balayage complet tout
+aussi rapide ; l'intérêt des tables Gold ici n'est pas la vitesse mais la
+définition unique des indicateurs et la stabilité du grain.
+
 ## Structure
 
 - `src/bronze/read.py` — lecture d'une table (Unity Catalog)
 - `src/silver/transform.py` — renommage, resserrement des types, doublons
 - `src/silver/quality.py` — règles de rejet et aiguillage
 - `src/silver/write.py` — écriture Delta
+- `src/gold/kpi.py` — définition des KPI
+- `src/gold/aggregate.py` — agrégats par jour, zone et tranche horaire
 - `tests/` — tests locaux et tests exécutés sur le workspace
 
 ## Tests
