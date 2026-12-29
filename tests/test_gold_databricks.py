@@ -119,6 +119,28 @@ def test_le_taux_de_pourboire_ignore_les_especes(silver) -> None:
     assert float(r["taux_pourboire"]) == 0.2
     assert r["courses_carte"] == 1
     assert r["courses"] == 2
+    # Composantes additives : elles ne retiennent que la course par carte.
+    assert float(r["pourboires"]) == 2.0
+    assert float(r["montant_carte"]) == 10.0
+
+
+def test_le_taux_de_pourboire_se_recalcule_par_agregation(silver) -> None:
+    """Un ratio ne s'agrège pas, ses composantes si.
+
+    Le taux global doit être reconstituable depuis les lignes Gold, sans quoi
+    toute sélection (un mois, quelques zones) afficherait un taux faux.
+    """
+    df = silver(
+        course(pickup=quand(2015, 1, 15, 8, 0), fare=10.0, tip=1.0),
+        course(pickup=quand(2015, 1, 16, 8, 0), fare=100.0, tip=30.0),
+    )
+
+    lignes = par_jour(df).collect()
+    tips = sum(float(r["pourboires"]) for r in lignes)
+    fares = sum(float(r["montant_carte"]) for r in lignes)
+
+    # 31 / 110, et non la moyenne des taux quotidiens (0,10 et 0,30 -> 0,20).
+    assert round(tips / fares, 4) == 0.2818
 
 
 def test_le_taux_de_pourboire_vaut_null_sans_carte(silver) -> None:
