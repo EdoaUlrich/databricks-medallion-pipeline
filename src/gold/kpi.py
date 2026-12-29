@@ -15,6 +15,11 @@ Les cinq indicateurs :
 ``duree_moyenne_min``        durée moyenne en minutes
 ===========================  =================================================
 
+Deux colonnes de service accompagnent le taux de pourboire : ``pourboires`` et
+``montant_carte``, ses composantes additives. Un ratio ne s'agrège pas — leur
+présence permet de recalculer le taux exactement sur n'importe quel
+sous-ensemble de lignes Gold, sans revenir à Silver.
+
 Pourquoi les cartes seules : dans ces données, un pourboire en espèces n'est
 jamais saisi. Les 4 775 497 courses réglées en espèces affichent toutes
 ``tip_amount = 0``, contre 2,99 $ en moyenne par carte. Un taux calculé sur
@@ -49,6 +54,13 @@ def kpis() -> Mapping[str, Column]:
         "revenus": F.round(F.sum("total_amount"), 2),
         "course_moyenne": F.round(F.avg("total_amount"), 2),
         "courses_carte": F.count_if(est_carte),
+        # Composantes additives du taux de pourboire. Un ratio ne s'agrège pas :
+        # sans ces deux sommes, impossible de recalculer le taux sur un
+        # sous-ensemble de lignes Gold (un mois, une sélection de zones) sans
+        # repasser par Silver. Avec elles, `pourboires / montant_carte` reste
+        # exact à n'importe quel grain.
+        "pourboires": F.round(F.sum(F.when(est_carte, F.col("tip_amount"))), 2),
+        "montant_carte": F.round(F.sum(F.when(est_carte, F.col("fare_amount"))), 2),
         "taux_pourboire": F.round(
             F.sum(F.when(est_carte, F.col("tip_amount")))
             / F.nullif(F.sum(F.when(est_carte, F.col("fare_amount"))), F.lit(0)),
