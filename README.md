@@ -1,14 +1,58 @@
 # databricks-medallion-pipeline
 
-Pipeline médaillon sur Databricks : lecture Bronze, puis normalisation Silver
-(types, noms de colonnes, doublons) avec aiguillage des lignes aberrantes vers
-une table de rejets plutôt que leur suppression.
+## Objectif
 
-## Point de contrôle qualité
+Transformer 12,7 millions de courses de taxi brutes en indicateurs métier
+fiables, sur Databricks, selon l'architecture médaillon.
 
-Mesuré sur 12 748 603 lignes — le Bronze (12 748 986) moins 383 doublons
-exacts, retirés avant les contrôles. Les pourcentages se rapportent à cette
-base.
+Le fil conducteur du projet est une exigence : **aucune donnée ne disparaît en
+silence**. Les lignes douteuses ne sont pas supprimées mais aiguillées vers une
+table de rejets avec leur motif ; les totaux de chaque couche se réconcilient
+avec la précédente ; et les indicateurs faussés par une anomalie de source sont
+signalés comme tels plutôt que présentés tels quels.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    SRC[(bronze_trips<br/>12 748 986 lignes)]
+    SRC --> B["<b>bronze</b><br/>validation de la source"]
+    B --> S["<b>silver</b><br/>types · noms · doublons<br/>règles qualité"]
+    S --> ST[(silver_trips<br/>12 668 667)]
+    S --> SR[(silver_rejects<br/>79 936)]
+    ST --> G["<b>gold</b><br/>agrégats + KPI"]
+    G --> G1[(par jour<br/>31)]
+    G --> G2[(par zone H3<br/>1 558)]
+    G --> G3[(par tranche<br/>24)]
+    G1 --> D{{Tableau de bord AI/BI}}
+    G2 --> D
+    G3 --> D
+```
+
+Les trois couches sont des tables Delta dans Unity Catalog, enchaînées par un
+Job Databricks. Le code s'exécute depuis un **Git folder** cloné sur ce dépôt :
+le workspace ne détient aucune copie, GitHub reste la seule source de vérité.
+
+## Chiffres clés
+
+| | |
+|---|---:|
+| Lignes Bronze | 12 748 986 |
+| Doublons exacts supprimés | 383 |
+| Lignes écartées vers les rejets | 79 936 |
+| Lignes Silver retenues | 12 668 667 |
+| Revenus | 190 816 856,71 $ |
+| Course moyenne | 15,06 $ |
+| Durée moyenne | 13,32 min |
+| Taux de pourboire (médiane quotidienne) | 20,06 % |
+| Zones H3 actives | 1 558 |
+| Durée d'une exécution complète du Job | 90,5 s |
+| Temps de réponse d'un KPI en SQL | 1,2 à 1,4 s |
+
+## Règles qualité
+
+Mesurées sur 12 748 603 lignes — le Bronze moins les 383 doublons exacts,
+retirés avant les contrôles. Les pourcentages se rapportent à cette base.
 
 | Règle | Lignes rejetées | % |
 |---|---:|---:|
@@ -19,10 +63,12 @@ base.
 | **Total des lignes écartées** | **79 936** | **0,6270 %** |
 
 Les motifs se cumulent : une même ligne peut en porter plusieurs, d'où une
-somme des effectifs (94 217) supérieure au total des lignes écartées. Le reste,
-12 668 667 lignes, alimente la table Silver.
+somme des effectifs (94 217) supérieure au total des lignes écartées.
 
-À titre de repère, les 383 doublons représentent 0,0030 % du Bronze.
+Chaque ligne rejetée conserve ses motifs dans `_reject_reasons`
+(`array<string>`) et l'horodatage de son aiguillage dans `_rejected_at`. Rien
+n'est perdu : `silver_trips` et `silver_rejects` totalisent exactement le
+Bronze dédoublonné.
 
 ## Agrégats Gold
 
@@ -64,14 +110,13 @@ Silver.
 espèces n'est jamais saisi : les 4 775 497 courses réglées en espèces affichent
 toutes `tip_amount = 0`, contre 2,99 $ en moyenne par carte. Calculé sur
 l'ensemble, l'indicateur mesurerait le mode de paiement plutôt que la
-générosité. Le dénominateur reste lisible grâce à `courses_carte`, exposé à
-côté.
+générosité.
 
-### Point de contrôle : un KPI en moins de 10 secondes
+### Un KPI en moins de 10 secondes
 
 ```sql
-SELECT sum(courses)                         AS courses,
-       round(sum(revenus), 2)               AS revenus,
+SELECT sum(courses)                          AS courses,
+       round(sum(revenus), 2)                AS revenus,
        round(sum(revenus) / sum(courses), 2) AS course_moyenne
 FROM gold_courses_par_jour;
 ```
@@ -85,8 +130,7 @@ définition unique des indicateurs et la stabilité du grain.
 
 ## Tableau de bord AI/BI
 
-Un tableau de bord Databricks AI/BI lit directement les tables Gold : six
-compteurs (les cinq KPI plus le nombre de courses par carte), l'évolution
+Six compteurs (les cinq KPI plus le nombre de courses par carte), l'évolution
 quotidienne des courses et des revenus, la répartition par tranche horaire, la
 durée moyenne heure par heure, et le classement des zones de départ.
 
@@ -96,13 +140,12 @@ durée moyenne heure par heure, et le classement des zones de départ.
 
 ![Repartition horaire et zones](docs/dashboard-repartition.jpg)
 
-Point notable : le taux de pourboire affiché est **faussé par un unique
-enregistrement** du 18 janvier (course à 22 $, pourboire à 3 950 588 $), qui
-porte le taux global à 24,06 % contre 20,06 % en médiane quotidienne, et gonfle
-les revenus de 3,95 M$. Le tableau de bord le signale explicitement, par une
-annotation sur la courbe quotidienne et une réserve dans l'en-tête, plutôt que
-de présenter un chiffre trompeur. Les règles de rejet actuelles portent sur la
-distance, la durée et la période — pas sur les montants.
+Le taux de pourboire affiché, 24,06 %, est **faussé par un unique
+enregistrement** du 18 janvier : une course à 22 $ assortie d'un pourboire de
+3 950 588 $. Il porte le taux de ce jour-là à 147 % et gonfle les revenus de
+3,95 M$. Le tableau de bord le signale par une annotation sur la courbe
+quotidienne et une réserve dans l'en-tête, plutôt que d'afficher un chiffre
+trompeur sans mention.
 
 ## Job Databricks
 
@@ -113,25 +156,68 @@ définition vise indifféremment un environnement de test ou de production.
 
 | Tâche | Rôle | Durée |
 |---|---|---:|
-| `bronze` | contrôle que la table source est lisible et non vide | 26,9 s |
-| `silver` | types, renommage, doublons, aiguillage des rejets | 35,6 s |
-| `gold` | les trois agrégats, avec contrôle de réconciliation | 32,5 s |
-| **Total** | | **96,2 s** |
-
-Exécution complète réussie : 12 748 986 lignes lues, 12 668 667 retenues,
-79 936 écartées, et les trois agrégats réconciliés à 12 668 667 courses chacun.
+| `bronze` | contrôle que la table source est lisible et non vide | 27,1 s |
+| `silver` | types, renommage, doublons, aiguillage des rejets | 32,8 s |
+| `gold` | les trois agrégats, avec contrôle de réconciliation | 29,4 s |
+| **Total** | | **90,5 s** |
 
 La Bronze étant alimentée en amont, la première tâche ne la réécrit pas : elle
 la valide. Faire échouer la chaîne dès cette étape vaut mieux que de la voir
-s'interrompre au milieu des transformations Silver.
+s'interrompre au milieu des transformations Silver. La tâche `gold` vérifie sa
+propre réconciliation et échoue si un agrégat ne totalise pas le compte Silver.
 
-Le Job se déclenche à la demande. Pour une exécution quotidienne, il suffit
-d'ajouter un déclencheur `trigger.periodic` ; aucune planification n'est active
-par défaut, afin de ne pas consommer de compute sans décision explicite.
+Le Job se déclenche à la demande ; aucune planification n'est active par
+défaut, afin de ne pas consommer de compute sans décision explicite. Un
+déclencheur `trigger.periodic` suffit à le rendre quotidien.
 
 ```bash
 databricks jobs run-now <job_id>
 ```
+
+## Difficultés rencontrées
+
+**Spark local inutilisable.** Sur la machine de développement (Windows), toute
+exécution de job Spark local échoue faute de `winutils.exe` / `hadoop.dll`.
+Piège associé : `spark.range(1).collect()` passe malgré tout, car il ne touche
+pas au disque — s'en servir comme test de bon fonctionnement donne une fausse
+assurance. Les tests qui manipulent des données s'exécutent donc sur le
+workspace via `databricks-connect`, et ceux qui ne le peuvent pas se *skippent*
+explicitement au lieu d'échouer.
+
+**Conflit de dépendances masquant un problème de version de Python.** Un
+`ImportError` entre numpy et pyarrow semblait appeler un pin de version. La
+cause réelle était l'interpréteur : sur Python 3.11, `databricks-connect` se
+résout en 16.1, qui épingle `numpy<2`, incompatible avec pyarrow récent. Sur
+Python 3.12, la version 19.4 s'installe sans aucun pin. Corriger la version de
+Python, pas les dépendances.
+
+**Un `decimal` trop étroit fait échouer le pipeline.** `decimal(8,2)` paraissait
+généreux pour une distance en miles — jusqu'à ce qu'une course affiche
+15 420 004,5. En mode ANSI, un dépassement **lève une erreur** au lieu de
+produire `NULL`. Les décimaux ont été dimensionnés sur les valeurs réellement
+observées, pas sur l'intuition.
+
+**Un ratio ne s'agrège pas.** `taux_pourboire` ne pouvait pas être recalculé
+depuis les lignes Gold : la moyenne de deux taux quotidiens n'est pas le taux
+de la période. Il a fallu stocker ses composantes additives (`pourboires`,
+`montant_carte`) pour que le taux reste exact à n'importe quel grain. Vérifié :
+0,2406 depuis le jour, la zone, l'heure et le Silver.
+
+**Un artefact de collecte invisible dans le schéma.** Les pourboires en espèces
+ne sont jamais saisis — 4 775 497 courses à `tip_amount = 0`. Un taux calculé
+sur l'ensemble aurait mesuré le mode de paiement, pas la générosité : environ
+12 % au lieu de 20 %.
+
+**Pas d'identifiant de zone dans la source.** Le schéma de 2015 ne contient que
+des coordonnées. Les zones sont dérivées en cellules H3 de résolution 8, ce qui
+évite de dépendre d'un référentiel géographique externe.
+
+**Des widgets cassés qu'aucune API ne signale.** Deux compteurs du tableau de
+bord affichaient « Unable to render visualization » alors que le déploiement
+était accepté et que toutes les requêtes SQL passaient. La cause : leurs mesures
+portaient exactement le nom d'une colonne du dataset (`Courses` / `courses`).
+Seule l'ouverture de la page dans un navigateur l'a révélé — un déploiement
+réussi ne prouve pas qu'une page s'affiche.
 
 ## Structure
 
@@ -150,6 +236,6 @@ databricks jobs run-now <job_id>
 DATABRICKS_TEST_TABLE=<catalog>.<schema>.<table> pytest tests
 ```
 
-Les tests qui interrogent un workspace requièrent `databricks-connect` et une
-authentification configurée ; ils sont ignorés sinon. Aucun test n'écrit dans
-le workspace.
+45 tests. Ceux qui interrogent un workspace requièrent `databricks-connect` et
+une authentification configurée ; ils sont ignorés sinon. Aucun test n'écrit
+dans le workspace.
