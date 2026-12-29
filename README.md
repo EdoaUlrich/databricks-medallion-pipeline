@@ -54,6 +54,12 @@ plutôt que supprimées, afin que les totaux se réconcilient.
 | `taux_pourboire` | pourboires / montant de la course, **cartes seules** |
 | `duree_moyenne_min` | durée moyenne en minutes |
 
+Deux colonnes de service accompagnent le taux : `pourboires` et `montant_carte`.
+Un ratio ne s'agrège pas — la moyenne de deux taux quotidiens n'est pas le taux
+de la période. Stocker ses composantes additives permet de le recalculer
+exactement sur n'importe quelle sélection de lignes Gold, sans revenir au
+Silver.
+
 `taux_pourboire` se limite aux paiements par carte parce qu'un pourboire en
 espèces n'est jamais saisi : les 4 775 497 courses réglées en espèces affichent
 toutes `tip_amount = 0`, contre 2,99 $ en moyenne par carte. Calculé sur
@@ -76,6 +82,23 @@ FROM gold_courses_par_jour;
 ce volume, Photon et les statistiques Delta rendent le balayage complet tout
 aussi rapide ; l'intérêt des tables Gold ici n'est pas la vitesse mais la
 définition unique des indicateurs et la stabilité du grain.
+
+## Tableau de bord AI/BI
+
+Un tableau de bord Databricks AI/BI lit directement les tables Gold : six
+compteurs (les cinq KPI plus le nombre de courses par carte), l'évolution
+quotidienne des courses et des revenus, la répartition par tranche horaire, la
+durée moyenne heure par heure, et le classement des zones de départ.
+
+![Tableau de bord AI/BI](docs/dashboard.png)
+
+Point notable : le taux de pourboire affiché est **faussé par un unique
+enregistrement** du 18 janvier (course à 22 $, pourboire à 3 950 588 $), qui
+porte le taux global à 24,06 % contre 20,06 % en médiane quotidienne, et gonfle
+les revenus de 3,95 M$. Le tableau de bord le signale explicitement, par une
+annotation sur la courbe quotidienne et une réserve dans l'en-tête, plutôt que
+de présenter un chiffre trompeur. Les règles de rejet actuelles portent sur la
+distance, la durée et la période — pas sur les montants.
 
 ## Structure
 
