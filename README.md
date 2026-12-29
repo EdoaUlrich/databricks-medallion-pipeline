@@ -11,6 +11,40 @@ avec leur motif. Les totaux de chaque couche se réconcilient avec la
 précédente. Et quand un indicateur est faussé par une anomalie de la source, il
 est signalé comme tel au lieu d'être affiché brut.
 
+## Fonctionnement
+
+Le pipeline part d'une table brute de courses de taxi new-yorkaises, janvier
+2015, et produit trois tables d'agrégats qui alimentent un tableau de bord. Il
+se déroule en trois étapes, exécutées par un Job Databricks.
+
+**Bronze.** La table source est alimentée en amont, donc cette étape ne la
+réécrit pas : elle la contrôle. Si la table n'est pas lisible ou si elle est
+vide, le Job s'arrête là. Mieux vaut échouer au premier contrôle que découvrir
+le problème au milieu d'un recalcul.
+
+**Silver.** C'est là que se concentrent les décisions techniques. Les colonnes
+sont renommées en `snake_case` (`VendorID` devient `vendor_id`,
+`tpep_pickup_datetime` devient `pickup_datetime`). Les types sont resserrés :
+les `bigint` surdimensionnés passent en `int`, le flag texte `'Y'`/`'N'`
+devient un vrai booléen, les montants passent en décimal. Les doublons exacts
+sont supprimés, il y en a 383.
+
+Vient ensuite le contrôle qualité, qui est le cœur du projet. Quatre règles
+repèrent les lignes aberrantes : distance nulle ou négative, arrivée antérieure
+au départ, trajet de plus de 24 heures, dates hors de la fenêtre attendue. Ces
+lignes ne sont pas jetées. Elles partent dans `silver_rejects` avec la liste de
+leurs motifs et l'horodatage de l'aiguillage, pendant que `silver_trips` reçoit
+les 12 668 667 lignes retenues. Les deux tables additionnées redonnent
+exactement la Bronze dédoublonnée.
+
+**Gold.** Trois agrégats sont calculés depuis le Silver : par jour, par zone de
+départ et par tranche horaire. Ils portent les mêmes cinq KPI, définis une
+seule fois dans un module partagé. Avant de se terminer, l'étape vérifie que
+chacun des trois totalise bien le même nombre de courses que le Silver, et
+échoue sinon.
+
+Un tableau de bord AI/BI lit ensuite ces trois tables.
+
 ## Architecture
 
 ```mermaid
@@ -33,6 +67,122 @@ Les trois couches sont des tables Delta dans Unity Catalog, enchaînées par un
 Job Databricks. Le code s'exécute depuis un Git folder cloné sur ce dépôt, donc
 le workspace n'en détient aucune copie et GitHub reste la seule source de
 vérité.
+
+## Organisation du code
+
+```
+src/
+  bronze/read.py        lecture d'une table Unity Catalog
+  silver/transform.py   renommage, types, doublons
+  silver/quality.py     règles de rejet et aiguillage
+  silver/write.py       écriture Delta
+  gold/kpi.py           définition des cinq KPI
+  gold/aggregate.py     agrégats par jour, zone et tranche horaire
+jobs/
+  _commun.py            arguments, chemin d'import, chronométrage
+  run_bronze.py         point d'entrée de la tâche bronze
+  run_silver.py         point d'entrée de la tâche silver
+  run_gold.py           point d'entrée de la tâche gold
+tests/
+  test_read.py                  tests locaux, sans workspace
+  test_read_databricks.py       lecture d'une table réelle
+  test_silver_databricks.py     transformations et règles de rejet
+  test_gold_databricks.py       KPI, zones et tranches horaires
+```
+
+Le découpage suit deux principes.
+
+**Une couche par dossier, un rôle par module.** `src/` est organisé par couche
+médaillon, et chaque module à l'intérieur fait une seule chose. Dans `silver/`,
+par exemple, `transform.py` ne connaît que les types et les noms, `quality.py`
+ne connaît que les règles métier d'aiguillage. On peut appliquer l'un sans
+l'autre, et les tester séparément.
+
+**Les transformations sont pures, l'écriture est isolée.** `transform.py`,
+`quality.py`, `kpi.py` et `aggregate.py` se contentent de décrire un DataFrame.
+Ils ne lisent rien, n'écrivent rien, ne déclenchent aucun calcul. Seuls
+`bronze/read.py` et `silver/write.py` touchent au workspace. C'est ce qui rend
+les tests possibles sur des jeux de données synthétiques de trois lignes, sans
+rien créer dans Unity Catalog.
+
+`jobs/` ne contient que des points d'entrée. Chaque script lit ses paramètres,
+appelle les modules de `src/`, journalise ce qu'il a produit. Aucune logique
+métier n'y vit, pour qu'un comportement reste testable sans passer par un Job.
+Le catalogue et le schéma arrivent en arguments, donc aucun nom
+d'environnement n'est codé dans le dépôt.
+
+`tests/` est séparé selon ce dont chaque test a besoin. `test_read.py` tourne
+sans workspace. Les trois autres ont besoin de `databricks-connect` et se
+*skippent* proprement s'il est absent.
+
+## Démarrage
+
+### Prérequis
+
+- Python 3.12. Sous 3.11, `databricks-connect` se résout en 16.1, qui épingle
+  `numpy<2` et entre en conflit avec pyarrow.
+- Le CLI Databricks, authentifié : `databricks auth login --host <workspace>`.
+- Une table Bronze existante dans Unity Catalog.
+
+### Installation
+
+`databricks-connect` remplace `pyspark` et les deux ne cohabitent pas. Il faut
+donc deux environnements si l'on veut à la fois exécuter sur le workspace et
+lancer les tests purement locaux.
+
+```bash
+# environnement principal, pour tout ce qui touche au workspace
+uv venv --python 3.12 .venv-databricks
+uv pip install --python .venv-databricks databricks-connect pytest pandas pyarrow
+
+# environnement secondaire, uniquement pour les tests locaux
+uv venv --python 3.12 .venv-pyspark
+uv pip install --python .venv-pyspark pyspark pytest
+```
+
+### Déploiement
+
+Le workspace lit le code depuis un Git folder cloné sur ce dépôt.
+
+```bash
+databricks repos create <url-du-depot> gitHub --path /Workspace/Users/<vous>/medallion-git
+```
+
+Le Job pointe ensuite ses trois tâches vers `jobs/run_bronze.py`,
+`jobs/run_silver.py` et `jobs/run_gold.py` dans ce dossier, avec `catalog` et
+`schema` en paramètres de Job. Un `git push` ne met pas le Git folder à jour
+tout seul :
+
+```bash
+databricks repos update <repo_id> --branch main
+```
+
+### Lancer le pipeline
+
+```bash
+databricks jobs run-now <job_id>
+```
+
+Pour viser un autre environnement, surcharger les paramètres sans toucher au
+Job. Attention, `--json` interdit l'argument positionnel : le `job_id` passe
+dans le corps JSON.
+
+```bash
+databricks jobs run-now --json '{
+  "job_id": <job_id>,
+  "job_parameters": {"catalog": "<catalog>", "schema": "<schema>"}
+}'
+```
+
+### Lancer les tests
+
+```bash
+DATABRICKS_TEST_TABLE=<catalog>.<schema>.<table> pytest tests
+```
+
+45 tests. Ceux qui interrogent un workspace ont besoin de `databricks-connect`
+et d'une authentification configurée, sinon ils sont ignorés. Aucun test
+n'écrit dans le workspace.
 
 ## Chiffres clés
 
@@ -147,12 +297,10 @@ le taux de ce jour-là à 147 % et gonfle les revenus de 3,95 M$. Le tableau de
 bord le signale par une annotation sur la courbe quotidienne et une réserve
 dans l'en-tête, plutôt que d'afficher le chiffre sans mention.
 
-## Job Databricks
+## Le Job en détail
 
 Le Job `medallion-pipeline` enchaîne `bronze`, puis `silver`, puis `gold`,
-chaque tâche dépendant de la précédente. Le catalogue et le schéma sont des
-paramètres de Job, si bien que la même définition vise aussi bien un
-environnement de test que la production.
+chaque tâche dépendant de la précédente.
 
 | Tâche | Rôle | Durée |
 |---|---|---:|
@@ -161,18 +309,14 @@ environnement de test que la production.
 | `gold` | les trois agrégats, avec contrôle de réconciliation | 29,4 s |
 | **Total** | | **90,5 s** |
 
-La Bronze est alimentée en amont, donc la première tâche ne la réécrit pas :
-elle la valide. Mieux vaut échouer là que s'interrompre au milieu des
-transformations Silver. La tâche `gold` vérifie sa propre réconciliation et
-échoue si un agrégat ne totalise pas le compte Silver.
+Les deux dernières tâches écrivent en `overwrite`, donc chaque couche est
+recalculée entièrement à partir de la précédente. Le pipeline est rejouable
+sans état intermédiaire à nettoyer, et une tâche qui échoue laisse ses tables
+dans leur état antérieur.
 
 Le Job se déclenche à la demande. Aucune planification n'est active par défaut,
 pour ne pas consommer de compute sans décision explicite ; un déclencheur
 `trigger.periodic` suffit à le rendre quotidien.
-
-```bash
-databricks jobs run-now <job_id>
-```
 
 ## Difficultés rencontrées
 
@@ -217,24 +361,3 @@ bord affichaient « Unable to render visualization » alors que le déploiement
 mesures portaient exactement le nom d'une colonne du dataset (`Courses` et
 `courses`). Il a fallu ouvrir la page dans un navigateur pour s'en rendre
 compte. Un déploiement réussi ne prouve pas qu'une page s'affiche.
-
-## Structure
-
-- `src/bronze/read.py` : lecture d'une table Unity Catalog
-- `src/silver/transform.py` : renommage, resserrement des types, doublons
-- `src/silver/quality.py` : règles de rejet et aiguillage
-- `src/silver/write.py` : écriture Delta
-- `src/gold/kpi.py` : définition des KPI
-- `src/gold/aggregate.py` : agrégats par jour, zone et tranche horaire
-- `jobs/` : points d'entrée des trois tâches du Job
-- `tests/` : tests locaux et tests exécutés sur le workspace
-
-## Tests
-
-```bash
-DATABRICKS_TEST_TABLE=<catalog>.<schema>.<table> pytest tests
-```
-
-45 tests. Ceux qui interrogent un workspace ont besoin de `databricks-connect`
-et d'une authentification configurée, sinon ils sont ignorés. Aucun test
-n'écrit dans le workspace.
