@@ -104,6 +104,35 @@ annotation sur la courbe quotidienne et une réserve dans l'en-tête, plutôt qu
 de présenter un chiffre trompeur. Les règles de rejet actuelles portent sur la
 distance, la durée et la période — pas sur les montants.
 
+## Job Databricks
+
+Les trois couches sont enchaînées dans un Job `medallion-pipeline` : `bronze`
+puis `silver` puis `gold`, chaque tâche dépendant de la précédente. Le
+catalogue et le schéma sont des **paramètres de Job**, de sorte que la même
+définition vise indifféremment un environnement de test ou de production.
+
+| Tâche | Rôle | Durée |
+|---|---|---:|
+| `bronze` | contrôle que la table source est lisible et non vide | 26,9 s |
+| `silver` | types, renommage, doublons, aiguillage des rejets | 35,6 s |
+| `gold` | les trois agrégats, avec contrôle de réconciliation | 32,5 s |
+| **Total** | | **96,2 s** |
+
+Exécution complète réussie : 12 748 986 lignes lues, 12 668 667 retenues,
+79 936 écartées, et les trois agrégats réconciliés à 12 668 667 courses chacun.
+
+La Bronze étant alimentée en amont, la première tâche ne la réécrit pas : elle
+la valide. Faire échouer la chaîne dès cette étape vaut mieux que de la voir
+s'interrompre au milieu des transformations Silver.
+
+Le Job se déclenche à la demande. Pour une exécution quotidienne, il suffit
+d'ajouter un déclencheur `trigger.periodic` ; aucune planification n'est active
+par défaut, afin de ne pas consommer de compute sans décision explicite.
+
+```bash
+databricks jobs run-now <job_id>
+```
+
 ## Structure
 
 - `src/bronze/read.py` — lecture d'une table (Unity Catalog)
@@ -112,6 +141,7 @@ distance, la durée et la période — pas sur les montants.
 - `src/silver/write.py` — écriture Delta
 - `src/gold/kpi.py` — définition des KPI
 - `src/gold/aggregate.py` — agrégats par jour, zone et tranche horaire
+- `jobs/` — points d'entrée des trois tâches du Job
 - `tests/` — tests locaux et tests exécutés sur le workspace
 
 ## Tests
