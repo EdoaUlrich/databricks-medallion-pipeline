@@ -13,3 +13,6 @@ derby.log
 # Outils
 .idea/
 .vscode/
+
+# Notes personnelles
+entretien.md

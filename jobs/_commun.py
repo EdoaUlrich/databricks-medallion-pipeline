@@ -1,8 +1,8 @@
 """Socle commun aux trois tâches du Job.
 
 Chaque script de `jobs/` est un point d'entrée exécuté par Databricks. Le
-catalogue et le schéma arrivent en paramètres : rien n'est codé en dur, le même
-Job peut donc viser un environnement de test ou de production.
+catalogue et le schéma arrivent en paramètres, donc rien n'est codé en dur et
+le même Job peut viser un environnement de test comme la production.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def nom_table(args: argparse.Namespace, table: str) -> str:
 class Etape:
     """Chronomètre une étape et journalise son résultat.
 
-    La sortie standard d'une tâche est son journal d'exécution : sans trace
+    La sortie standard d'une tâche devient son journal d'exécution. Sans trace
     explicite, un run réussi ne dit pas ce qu'il a produit.
     """
 

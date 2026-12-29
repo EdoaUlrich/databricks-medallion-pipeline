@@ -2,8 +2,7 @@
 
 Les transformations ont besoin d'un vrai moteur Spark, mais pas de la table
 Bronze : chaque test construit son propre jeu de données, minimal et explicite.
-Aucune écriture — ``write_table`` n'est pas exercée ici, pour ne rien créer
-dans le workspace.
+Rien n'est écrit dans le workspace, ``write_table`` n'étant pas exercée ici.
 
 Le module est ignoré si databricks-connect n'est pas installé.
 

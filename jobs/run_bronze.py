@@ -1,9 +1,8 @@
-"""Tâche 1 — Bronze : contrôle de la source avant tout traitement.
+"""Tâche 1, Bronze : contrôle de la source avant tout traitement.
 
-La Bronze de ce projet est alimentée en amont ; ce module ne la réécrit donc
-pas. Il vérifie qu'elle est lisible et non vide, et publie son effectif. C'est
-volontairement la première tâche de la chaîne : si la source manque, autant
-échouer ici plutôt qu'au milieu des transformations Silver.
+La Bronze est alimentée en amont, donc ce module ne la réécrit pas. Il vérifie
+qu'elle est lisible et non vide, puis publie son effectif. Si la source manque,
+autant échouer ici qu'au milieu des transformations Silver.
 """
 
 from __future__ import annotations

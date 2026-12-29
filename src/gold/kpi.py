@@ -1,8 +1,8 @@
 """KPI de la couche Gold.
 
-Les indicateurs sont définis **une seule fois** ici, puis réutilisés par chaque
-agrégat. Sans cela, « course moyenne » finit par signifier deux choses
-différentes selon la table interrogée.
+Les indicateurs sont définis une seule fois ici, puis réutilisés par chaque
+agrégat. Sans ça, « course moyenne » finit par signifier deux choses
+différentes selon la table qu'on interroge.
 
 Les cinq indicateurs :
 
@@ -10,22 +10,22 @@ Les cinq indicateurs :
 ``courses``                  nombre de courses
 ``revenus``                  somme de ``total_amount``
 ``course_moyenne``           revenu moyen par course
-``taux_pourboire``           pourboires / montant de la course, **cartes
-                             seules** (voir ci-dessous)
+``taux_pourboire``           pourboires / montant de la course, cartes
+                             seules (voir plus bas)
 ``duree_moyenne_min``        durée moyenne en minutes
 ===========================  =================================================
 
-Deux colonnes de service accompagnent le taux de pourboire : ``pourboires`` et
-``montant_carte``, ses composantes additives. Un ratio ne s'agrège pas — leur
-présence permet de recalculer le taux exactement sur n'importe quel
-sous-ensemble de lignes Gold, sans revenir à Silver.
+Deux colonnes de service accompagnent le taux de pourboire, ``pourboires`` et
+``montant_carte``, qui sont ses composantes additives. Un ratio ne s'agrège
+pas ; les stocker permet de recalculer le taux exactement sur n'importe quel
+sous-ensemble de lignes Gold, sans revenir au Silver.
 
-Pourquoi les cartes seules : dans ces données, un pourboire en espèces n'est
+Pourquoi les cartes seules ? Dans ces données, un pourboire en espèces n'est
 jamais saisi. Les 4 775 497 courses réglées en espèces affichent toutes
 ``tip_amount = 0``, contre 2,99 $ en moyenne par carte. Un taux calculé sur
-l'ensemble serait mécaniquement sous-estimé d'environ un tiers — il mesurerait
-le mode de paiement, pas la générosité. ``courses_carte`` est donc exposé en
-même temps, pour que le dénominateur reste lisible.
+l'ensemble serait sous-estimé d'environ un tiers et mesurerait surtout le mode
+de paiement. ``courses_carte`` est exposé à côté pour que le dénominateur
+reste lisible.
 """
 
 from __future__ import annotations
@@ -54,11 +54,11 @@ def kpis() -> Mapping[str, Column]:
         "revenus": F.round(F.sum("total_amount"), 2),
         "course_moyenne": F.round(F.avg("total_amount"), 2),
         "courses_carte": F.count_if(est_carte),
-        # Composantes additives du taux de pourboire. Un ratio ne s'agrège pas :
-        # sans ces deux sommes, impossible de recalculer le taux sur un
-        # sous-ensemble de lignes Gold (un mois, une sélection de zones) sans
-        # repasser par Silver. Avec elles, `pourboires / montant_carte` reste
-        # exact à n'importe quel grain.
+        # Composantes additives du taux de pourboire. Un ratio ne s'agrège
+        # pas : sans ces deux sommes, impossible de recalculer le taux sur un
+        # sous-ensemble de lignes Gold, un mois ou quelques zones, sans
+        # repasser par le Silver. Avec elles, `pourboires / montant_carte`
+        # reste exact à n'importe quel grain.
         "pourboires": F.round(F.sum(F.when(est_carte, F.col("tip_amount"))), 2),
         "montant_carte": F.round(F.sum(F.when(est_carte, F.col("fare_amount"))), 2),
         "taux_pourboire": F.round(

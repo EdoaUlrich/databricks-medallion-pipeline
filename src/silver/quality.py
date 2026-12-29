@@ -1,8 +1,9 @@
 """Contrôles qualité Silver : aiguillage des lignes aberrantes.
 
-Les lignes douteuses ne sont **pas supprimées** mais déviées vers une table de
-rejets, avec le motif. Une donnée écartée sans trace est une donnée perdue :
-ici, tout ce qui sort du flux principal reste auditable et rejouable.
+Les lignes douteuses ne sont pas supprimées. Elles partent vers une table de
+rejets, avec le motif qui les y a envoyées. Une donnée écartée sans trace est
+une donnée perdue ; ici tout ce qui sort du flux principal reste auditable et
+rejouable.
 
 Règles appliquées, sur les noms de colonnes *Silver* (après
 ``rename_columns``) :
@@ -13,11 +14,12 @@ Règles appliquées, sur les noms de colonnes *Silver* (après
 - ``hors_periode``          : départ hors de la fenêtre attendue, ou arrivée
                               au-delà de la tolérance de fin de fenêtre.
 
-Les motifs sont cumulatifs : une ligne peut en porter plusieurs, d'où une
+Les motifs sont cumulatifs, une ligne pouvant en porter plusieurs. D'où une
 colonne ``_reject_reasons`` de type ``array<string>``.
 
-La fenêtre par défaut correspond aux données observées (janvier 2015). Elle est
-paramétrable — ne pas la laisser implicite sur une autre source.
+La fenêtre par défaut correspond aux données observées, soit janvier 2015. Elle
+est paramétrable, et il vaut mieux la fixer explicitement sur une autre
+source.
 
 Exemple::
 
@@ -44,8 +46,8 @@ PERIOD_END = "2015-02-01"
 #: Un trajet plus long est considéré comme impossible.
 MAX_DURATION_HOURS = 24
 
-#: Tolérance au-delà de la fin de fenêtre : un trajet entamé le dernier jour
-#: peut légitimement s'achever après.
+#: Tolérance au-delà de la fin de fenêtre, un trajet entamé le dernier jour
+#: pouvant légitimement s'achever après.
 DROPOFF_GRACE_HOURS = 24
 
 
@@ -55,7 +57,7 @@ def reject_rules(
     max_duration_hours: int = MAX_DURATION_HOURS,
     dropoff_grace_hours: int = DROPOFF_GRACE_HOURS,
 ) -> Mapping[str, Column]:
-    """Construit les règles de rejet : motif -> condition vraie si aberrant."""
+    """Construit les règles : motif -> condition, vraie quand la ligne est aberrante."""
     pickup = F.col("pickup_datetime")
     dropoff = F.col("dropoff_datetime")
     distance = F.col("trip_distance")
@@ -79,7 +81,7 @@ def reject_rules(
 
 
 def with_reject_reasons(df: DataFrame, **kwargs) -> DataFrame:
-    """Ajoute ``_reject_reasons`` : tableau des motifs, vide si la ligne est saine."""
+    """Ajoute ``_reject_reasons``, tableau vide quand la ligne est saine."""
     rules = reject_rules(**kwargs)
     reasons = F.array_compact(
         F.array(
@@ -95,9 +97,9 @@ def with_reject_reasons(df: DataFrame, **kwargs) -> DataFrame:
 def split_rejects(df: DataFrame, **kwargs) -> tuple[DataFrame, DataFrame]:
     """Sépare le flux en ``(valides, rejets)``.
 
-    Les valides ne portent pas la colonne de motifs — elle serait toujours
-    vide. Les rejets gagnent en plus ``_rejected_at``, pour distinguer deux
-    passages successifs du pipeline.
+    Les valides ne portent pas la colonne de motifs, qui serait toujours vide.
+    Les rejets reçoivent en plus ``_rejected_at``, ce qui permet de distinguer
+    deux passages successifs du pipeline.
     """
     marked = with_reject_reasons(df, **kwargs)
     is_clean = F.size(F.col(REASONS_COLUMN)) == 0
@@ -110,7 +112,7 @@ def split_rejects(df: DataFrame, **kwargs) -> tuple[DataFrame, DataFrame]:
 def count_by_reason(rejects: DataFrame) -> DataFrame:
     """Compte les rejets par motif.
 
-    Une ligne cumulant deux motifs est comptée dans chacun : la somme des
+    Une ligne qui cumule deux motifs est comptée dans chacun. La somme des
     effectifs dépasse donc le nombre de lignes rejetées.
     """
     return (

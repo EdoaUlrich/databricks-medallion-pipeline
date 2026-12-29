@@ -1,8 +1,8 @@
 """Lecture des données d'une table.
 
-Ce module ne fait que *lire* : pas d'écriture, pas de transformation métier.
-La seule source supportée est une table du metastore (Unity Catalog), ex. pour
-que Silver relise Bronze.
+Ce module se contente de lire. Pas d'écriture, pas de transformation métier.
+La seule source supportée est une table du metastore Unity Catalog, typiquement
+quand le Silver relit la Bronze.
 
 Exemples
 --------
@@ -23,8 +23,8 @@ from pyspark.sql import DataFrame, SparkSession
 def get_spark(app_name: str = "medallion-bronze") -> SparkSession:
     """Retourne la session Spark.
 
-    Sur Databricks la session existe déjà et est simplement récupérée ; en
-    local (tests) elle est créée à la volée.
+    Sur Databricks elle existe déjà et on la récupère. En local, pour les
+    tests, elle est créée à la volée.
     """
     return SparkSession.builder.appName(app_name).getOrCreate()
 
@@ -32,8 +32,8 @@ def get_spark(app_name: str = "medallion-bronze") -> SparkSession:
 def read_table_by_name(spark: SparkSession, name: str) -> DataFrame:
     """Lit la table ``name``, déjà qualifiée (``catalog.schema.table``).
 
-    Un nom non qualifié est résolu par Spark avec le catalog et le schéma
-    courants de la session — en production, préférer le nom complet.
+    Spark résout un nom non qualifié avec le catalog et le schéma courants de
+    la session. Mieux vaut passer le nom complet en production.
     """
     return spark.table(name)
 
@@ -41,5 +41,5 @@ def read_table_by_name(spark: SparkSession, name: str) -> DataFrame:
 def read_table(
     spark: SparkSession, catalog: str, schema: str, table: str
 ) -> DataFrame:
-    """Lit une table Unity Catalog, ex. pour que Silver relise Bronze."""
+    """Lit une table Unity Catalog, par exemple la Bronze depuis le Silver."""
     return read_table_by_name(spark, f"{catalog}.{schema}.{table}")

@@ -2,10 +2,10 @@
 
 Deux niveaux :
 
-- des tests unitaires avec une fausse session, qui vérifient le nom de table
+- des tests unitaires avec une fausse session, qui contrôlent le nom de table
   transmis à Spark sans démarrer de JVM ;
-- un test d'intégration qui écrit puis relit une vraie table via une session
-  Spark locale (ignoré si pyspark n'est pas installé).
+- des tests d'intégration qui écrivent puis relisent une vraie table via une
+  session Spark locale, ignorés si pyspark n'est pas installé.
 """
 
 from __future__ import annotations

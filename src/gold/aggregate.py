@@ -1,16 +1,16 @@
 """Agrégats Gold : par jour, par zone, par tranche horaire.
 
-Trois tables, trois axes de lecture, mais les **mêmes** KPI partout (voir
-``src.gold.kpi``). Chacune reste minuscule — quelques dizaines à quelques
-milliers de lignes — ce qui permet de répondre à une question métier sans
-rebalayer les 12,7 millions de courses Silver.
+Trois tables, trois axes de lecture, et les mêmes KPI partout (voir
+``src.gold.kpi``). Chacune reste minuscule, de quelques dizaines à quelques
+milliers de lignes, ce qui permet de répondre à une question métier sans
+rebalayer les 12,7 millions de courses du Silver.
 
-La « zone » n'existe pas dans la source : les données portent des coordonnées,
-pas d'identifiant de quartier. Elle est donc dérivée en cellules H3, ce qui
-donne un maillage régulier et indépendant de tout référentiel externe. Les
-coordonnées manifestement fausses — 227 267 courses à (0, 0), soit 1,8 % —
-ne sont pas supprimées : elles tombent dans une zone ``NULL``, pour que la
-somme des agrégats reste égale au total Silver.
+La zone n'existe pas dans la source : les données portent des coordonnées, pas
+d'identifiant de quartier. Elle est donc dérivée en cellules H3, qui donnent un
+maillage régulier sans dépendre d'un référentiel externe. Les coordonnées
+manifestement fausses, 227 267 courses à (0, 0) soit 1,8 %, ne sont pas
+supprimées : elles tombent dans une zone ``NULL`` pour que la somme des
+agrégats reste égale au total Silver.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pyspark.sql import functions as F
 
 from src.gold.kpi import aggregate_by
 
-#: Résolution H3 : ~0,74 km² par cellule, pertinent à l'échelle d'un quartier.
+#: Résolution H3 : environ 0,74 km² par cellule, soit l'échelle d'un quartier.
 H3_RESOLUTION = 8
 
 #: Emprise géographique plausible pour New York.
@@ -58,7 +58,7 @@ def with_zone(df: DataFrame, resolution: int = H3_RESOLUTION) -> DataFrame:
 
 
 def with_time_buckets(df: DataFrame) -> DataFrame:
-    """Ajoute ``jour``, ``heure`` et ``tranche_horaire``."""
+    """Ajoute les colonnes ``jour``, ``heure`` et ``tranche_horaire``."""
     heure = F.hour("pickup_datetime")
     tranche = F.lit(TIME_BANDS[0][1])
     for borne, nom in TIME_BANDS[1:]:
@@ -85,8 +85,8 @@ def par_zone(df: DataFrame, resolution: int = H3_RESOLUTION) -> DataFrame:
 def par_tranche_horaire(df: DataFrame) -> DataFrame:
     """Un enregistrement par heure de la journée, avec sa tranche.
 
-    ``heure`` et ``tranche_horaire`` sont conservées ensemble : l'heure permet
-    le détail, la tranche un regroupement direct sans recalcul.
+    Les deux colonnes sont conservées ensemble. L'heure sert au détail, la
+    tranche permet un regroupement direct sans recalcul.
     """
     return aggregate_by(
         with_time_buckets(df), "heure", "tranche_horaire"

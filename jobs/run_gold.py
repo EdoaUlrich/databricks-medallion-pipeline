@@ -1,8 +1,9 @@
-"""Tâche 3 — Gold : les trois agrégats, alimentés par la Silver.
+"""Tâche 3, Gold : les trois agrégats, alimentés par le Silver.
 
 Chaque table est recalculée intégralement. Les trois doivent totaliser le même
-nombre de courses que la Silver ; l'écart est contrôlé en fin de tâche, car un
-agrégat qui perd des lignes en silence est pire qu'un agrégat absent.
+nombre de courses que le Silver, et la tâche contrôle cet écart avant de se
+terminer. Un agrégat qui perd des lignes en silence est pire qu'un agrégat
+absent.
 """
 
 from __future__ import annotations

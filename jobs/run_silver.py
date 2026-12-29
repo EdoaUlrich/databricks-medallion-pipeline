@@ -1,7 +1,7 @@
-"""Tâche 2 — Silver : types, renommage, doublons, puis aiguillage des rejets.
+"""Tâche 2, Silver : types, renommage, doublons, puis aiguillage des rejets.
 
-Les deux tables sont écrites en ``overwrite`` : la couche est entièrement
-recalculée depuis la Bronze à chaque exécution, ce qui la rend rejouable sans
+Les deux tables sont écrites en ``overwrite``. La couche est donc recalculée
+entièrement depuis la Bronze à chaque exécution, ce qui la rend rejouable sans
 état intermédiaire à nettoyer.
 """
 

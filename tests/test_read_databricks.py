@@ -1,17 +1,16 @@
 """Tests d'intégration contre un vrai workspace Databricks (Databricks Connect).
 
-Ces tests sont **en lecture seule** : ils ne créent, ne modifient et ne
-suppriment rien dans le workspace. Ils lisent une table existante que vous
-désignez.
+Ces tests sont en lecture seule. Ils ne créent, ne modifient ni ne suppriment
+rien dans le workspace : ils lisent une table existante que vous désignez.
 
 Pré-requis :
 
 1. ``pip install "databricks-connect==<version du DBR du cluster>"``
    (databricks-connect remplace pyspark : les deux ne cohabitent pas dans le
    même environnement) ;
-2. authentification configurée — ``databricks auth login`` (profil dans
-   ``~/.databrickscfg``) ou les variables ``DATABRICKS_HOST`` /
-   ``DATABRICKS_TOKEN`` ;
+2. authentification configurée, soit par ``databricks auth login`` et un
+   profil dans ``~/.databrickscfg``, soit par les variables
+   ``DATABRICKS_HOST`` et ``DATABRICKS_TOKEN`` ;
 3. la cible de calcul : le serverless par défaut, ou ``DATABRICKS_CLUSTER_ID``
    pour viser un cluster ;
 4. ``DATABRICKS_TEST_TABLE`` : nom complet d'une table existante et lisible,
