@@ -90,7 +90,11 @@ compteurs (les cinq KPI plus le nombre de courses par carte), l'évolution
 quotidienne des courses et des revenus, la répartition par tranche horaire, la
 durée moyenne heure par heure, et le classement des zones de départ.
 
-![Tableau de bord AI/BI](docs/dashboard.png)
+![Indicateurs du tableau de bord](docs/dashboard-kpi.jpg)
+
+![Courses et revenus par jour](docs/dashboard-quotidien.jpg)
+
+![Repartition horaire et zones](docs/dashboard-repartition.jpg)
 
 Point notable : le taux de pourboire affiché est **faussé par un unique
 enregistrement** du 18 janvier (course à 22 $, pourboire à 3 950 588 $), qui
